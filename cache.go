@@ -468,12 +468,11 @@ func (c *Cache) Rising() (bool, error) {
 		return false, nil
 	}
 
-	if val, ok := c.Points[len(c.Points)-1].Value.(bool); ok && val {
-		if val, ok := c.Points[len(c.Points)-2].Value.(bool); ok && !val {
-			return true, nil
-		} else {
-			return false, fmt.Errorf("value(%v)[%T] is not a bool type", c.Points[len(c.Points)-2].Value, c.Points[len(c.Points)-2].Value)
-		}
+	valNew, boolOkNew := c.Points[len(c.Points)-1].Value.(bool)
+	valOld, boolOkOld := c.Points[len(c.Points)-2].Value.(bool)
+
+	if boolOkNew && boolOkOld {
+		return !valOld && valNew, nil
 	} else {
 		return false, fmt.Errorf("value(%v)[%T] is not a bool type", c.Points[len(c.Points)-1].Value, c.Points[len(c.Points)-1].Value)
 	}
@@ -491,12 +490,11 @@ func (c *Cache) Falling() (bool, error) {
 		return false, nil
 	}
 
-	if val, ok := c.Points[len(c.Points)-1].Value.(bool); ok && !val {
-		if val, ok := c.Points[len(c.Points)-2].Value.(bool); ok && val {
-			return true, nil
-		} else {
-			return false, fmt.Errorf("value(%v)[%T] is not a bool type", c.Points[len(c.Points)-2].Value, c.Points[len(c.Points)-2].Value)
-		}
+	valNew, boolOkNew := c.Points[len(c.Points)-1].Value.(bool)
+	valOld, boolOkOld := c.Points[len(c.Points)-2].Value.(bool)
+
+	if boolOkNew && boolOkOld {
+		return valOld && !valNew, nil
 	} else {
 		return false, fmt.Errorf("value(%v)[%T] is not a bool type", c.Points[len(c.Points)-1].Value, c.Points[len(c.Points)-1].Value)
 	}
