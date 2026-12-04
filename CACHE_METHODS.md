@@ -109,7 +109,7 @@ running.Value() == true
 temperature.Timestamp()
 ```
 
-没有缓存数据时返回 `nil`。
+没有缓存数据时返回零值时间（`time.Time{}`）。
 
 ### `Len()`
 

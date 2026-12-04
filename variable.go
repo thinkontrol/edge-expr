@@ -128,11 +128,19 @@ func (v *Variable) Hash() string {
 	return fmt.Sprintf("%x", hash.Sum(nil))
 }
 
-func (v *Variable) Read() (any, *time.Time) {
+func (v *Variable) Read() (any, time.Time) {
 	if v.Cache == nil {
-		return nil, nil
+		return nil, time.Time{}
 	}
 	return v.Cache.Value(), v.Cache.Timestamp()
+}
+
+// Point returns a snapshot of the latest point, safe to use outside the cache lock.
+func (v *Variable) Point() *Point {
+	if v.Cache == nil {
+		return nil
+	}
+	return v.Cache.PointCopy()
 }
 
 func (v *Variable) ValueUnScale(value interface{}) (interface{}, error) {
@@ -152,21 +160,23 @@ func (v *Variable) ValueUnScale(value interface{}) (interface{}, error) {
 	return value, nil
 }
 
-func (v *Variable) WriteValue(value any, t *time.Time) error {
+func (v *Variable) WriteValue(point *Point) error {
 	if v.Scale != nil || v.Offset != nil {
-		if val, err := ConvertToFloat64(value); err == nil {
-			if v.Scale != nil {
-				val *= *v.Scale
-			}
-			if v.Offset != nil {
-				val += *v.Offset
-			}
-			v.Cache.AddPoint(val, t)
-		} else {
+		val, err := ConvertToFloat64(point.Value)
+		if err != nil {
 			return err
 		}
+		if v.Scale != nil {
+			val *= *v.Scale
+		}
+		if v.Offset != nil {
+			val += *v.Offset
+		}
+		scaled := *point
+		scaled.Value = val
+		v.Cache.AddPoint(&scaled)
 	} else {
-		v.Cache.AddPoint(value, t)
+		v.Cache.AddPoint(point)
 	}
 	return nil
 }

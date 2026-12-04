@@ -2,6 +2,7 @@ package edgeexpr
 
 import (
 	"testing"
+	"time"
 )
 
 func TestCacheBitOperationsSupportNumericValues(t *testing.T) {
@@ -21,7 +22,7 @@ func TestCacheBitOperationsSupportNumericValues(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			cache := NewCache(nil)
-			cache.AddPoint(test.value, nil)
+			cache.AddPoint(&Point{Value: test.value, Timestamp: time.Now()})
 
 			got, err := cache.Bit(test.bit)
 			if err != nil || got != test.set {
@@ -56,13 +57,43 @@ func TestCacheBitOperationsSupportNumericValues(t *testing.T) {
 
 func TestCacheBitRejectsOutOfRangeNumericBits(t *testing.T) {
 	cache := NewCache(nil)
-	cache.AddPoint(uint32(1), nil)
+	cache.AddPoint(&Point{Value: uint32(1), Timestamp: time.Now()})
 
 	if _, err := cache.Bit(32); err == nil {
 		t.Fatal("Bit(32) should reject a uint32 value")
 	}
 	if _, err := cache.ByteBit(4, 0); err == nil {
 		t.Fatal("ByteBit(4, 0) should reject a uint32 value")
+	}
+}
+
+func TestCacheAddPointStoresPointFields(t *testing.T) {
+	cache := NewCache(nil)
+	timestamp := time.Now()
+	statusCode := uint32(0x80000000)
+	point := &Point{
+		Value:      12.5,
+		Timestamp:  timestamp,
+		Quality:    QualityBad,
+		StatusCode: &statusCode,
+	}
+
+	cache.AddPoint(point)
+
+	if got := cache.Value(); got != point.Value {
+		t.Fatalf("Value() = %v; want %v", got, point.Value)
+	}
+	if got := cache.Timestamp(); !got.Equal(timestamp) {
+		t.Fatalf("Timestamp() = %v; want %v", got, timestamp)
+	}
+	if len(cache.Points) != 1 || cache.Points[0] != point {
+		t.Fatalf("Points = %v; want the added point", cache.Points)
+	}
+	if cache.Points[0].Quality != QualityBad {
+		t.Fatalf("Quality = %v; want %v", cache.Points[0].Quality, QualityBad)
+	}
+	if cache.Points[0].StatusCode == nil || *cache.Points[0].StatusCode != statusCode {
+		t.Fatalf("StatusCode = %v; want %v", cache.Points[0].StatusCode, statusCode)
 	}
 }
 

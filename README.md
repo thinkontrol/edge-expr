@@ -128,7 +128,12 @@ exprEnv := directEnv.ToExprEnv()
 
 ```go
 // 添加新数据后更新环境
-temperatureCache.AddPoint(30.0, &newTime)
+temperatureCache.AddPoint(&Point{
+    Value:      30.0,
+    Timestamp:  newTime,
+    Quality:    QualityGood, // 可选，默认为 QualityGood
+    StatusCode: &statusCode, // 可选，OPC UA 原始状态码
+})
 exprEnv = directEnv.UpdateValues()  // 刷新环境值
 ```
 

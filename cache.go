@@ -5,32 +5,94 @@ import (
 	"fmt"
 	"math"
 	"reflect"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/samber/lo"
 )
 
+// type Point struct {
+// 	Key		string
+// 	Value      any
+// 	Timestamp  time.Time
+// 	Quality    Quality `json:"-"`
+// 	StatusCode *uint32 `json:"-"`
+// }
+
 type Point struct {
-	Value     any
-	Timestamp *time.Time
+	Key        string    `json:"key" mapstructure:"key"`
+	Value      any       `json:"value" mapstructure:"value"`
+	Timestamp  time.Time `json:"timestamp,omitempty" mapstructure:"timestamp"`
+	Quality    Quality   `json:"quality" mapstructure:"quality"`                 // 质量等级
+	StatusCode *uint32   `json:"statusCode,omitempty" mapstructure:"statusCode"` // OPC UA 原始 StatusCode，可选
+}
+
+// Clone returns a snapshot of the point that shares no mutable state with the original.
+// This prevents callers from observing later in-place updates made by Cache.AddPoint.
+func (p *Point) Clone() *Point {
+	if p == nil {
+		return nil
+	}
+
+	cloned := *p
+	if value, ok := p.Value.([]byte); ok {
+		cloned.Value = slices.Clone(value)
+	}
+	if p.StatusCode != nil {
+		statusCode := *p.StatusCode
+		cloned.StatusCode = &statusCode
+	}
+	return &cloned
 }
 
 type Cache struct {
-	Points         []Point
+	Points         []*Point
 	ExpireDuration time.Duration
 	mu             sync.RWMutex // 读写锁保护Points切片
 }
 
 func NewCache(expireDuration *time.Duration) *Cache {
 	cache := &Cache{
-		Points:         make([]Point, 0),
+		Points:         make([]*Point, 0),
 		ExpireDuration: time.Minute,
 	}
 	if expireDuration != nil {
 		cache.ExpireDuration = *expireDuration
 	}
 	return cache
+}
+
+// Point returns the latest point. The returned point is shared with the cache,
+// so callers must not mutate it and should use PointCopy when they need a snapshot.
+func (c *Cache) Point() *Point {
+	if c == nil {
+		return nil
+	}
+
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
+	if len(c.Points) == 0 {
+		return nil
+	}
+	return c.Points[len(c.Points)-1]
+}
+
+// PointCopy returns a deep copy of the latest point. The copy is taken while
+// holding the cache lock, so it is safe to use after AddPoint updates the cache.
+func (c *Cache) PointCopy() *Point {
+	if c == nil {
+		return nil
+	}
+
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
+	if len(c.Points) == 0 {
+		return nil
+	}
+	return c.Points[len(c.Points)-1].Clone()
 }
 
 func (c *Cache) Value() any {
@@ -44,16 +106,16 @@ func (c *Cache) Value() any {
 }
 
 // Timestamp returns the timestamp of the latest value
-func (c *Cache) Timestamp() *time.Time {
+func (c *Cache) Timestamp() time.Time {
 	if c == nil {
-		return nil
+		return time.Time{}
 	}
 
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 
 	if len(c.Points) == 0 {
-		return nil
+		return time.Time{}
 	}
 	return c.Points[len(c.Points)-1].Timestamp
 }
@@ -79,7 +141,7 @@ func (c *Cache) MA(window string) (float64, error) {
 	}
 
 	// 使用类型断言检查是否为 float64
-	return lo.MeanByErr(points, func(p Point) (float64, error) {
+	return lo.MeanByErr(points, func(p *Point) (float64, error) {
 		return ConvertToFloat64(p.Value)
 	})
 }
@@ -98,14 +160,14 @@ func (c *Cache) StdDev(window string) (float64, error) {
 		return 0, fmt.Errorf("at least two data points are required to calculate standard deviation")
 	}
 
-	mean, err := lo.MeanByErr(points, func(p Point) (float64, error) {
+	mean, err := lo.MeanByErr(points, func(p *Point) (float64, error) {
 		return ConvertToFloat64(p.Value)
 	})
 	if err != nil {
 		return 0, err
 	}
 
-	squaredDiffSum, err := lo.SumByErr(points, func(p Point) (float64, error) {
+	squaredDiffSum, err := lo.SumByErr(points, func(p *Point) (float64, error) {
 		f, err := ConvertToFloat64(p.Value)
 		if err != nil {
 			return 0, err
@@ -317,7 +379,7 @@ func (c *Cache) PctChangeSince(window string) (float64, error) {
 	var found bool
 
 	for i := len(c.Points) - 1; i >= 0; i-- {
-		if c.Points[i].Timestamp != nil && c.Points[i].Timestamp.Before(targetTime) {
+		if c.Points[i].Timestamp.Before(targetTime) {
 			if val, err := ConvertToFloat64(c.Points[i].Value); err == nil {
 				baseVal = val
 				found = true
@@ -379,7 +441,7 @@ func (c *Cache) DiffSince(window string) (float64, error) {
 	var found bool
 
 	for i := len(c.Points) - 1; i >= 0; i-- {
-		if c.Points[i].Timestamp != nil && c.Points[i].Timestamp.Before(targetTime) {
+		if c.Points[i].Timestamp.Before(targetTime) {
 			if val, err := ConvertToFloat64(c.Points[i].Value); err == nil {
 				baseVal = val
 				found = true
@@ -420,7 +482,7 @@ func (c *Cache) Count(window string) int {
 
 // getPointsInWindow gets points within the specified time window
 // This method will acquire its own read lock
-func (c *Cache) getPointsInWindow(window string) []Point {
+func (c *Cache) getPointsInWindow(window string) []*Point {
 	if c == nil {
 		return nil
 	}
@@ -436,7 +498,7 @@ func (c *Cache) getPointsInWindow(window string) []Point {
 	duration, err := time.ParseDuration(window)
 	if err != nil {
 		// 如果解析失败，返回所有点的副本
-		result := make([]Point, len(c.Points))
+		result := make([]*Point, len(c.Points))
 		copy(result, c.Points)
 		return result
 	}
@@ -444,9 +506,9 @@ func (c *Cache) getPointsInWindow(window string) []Point {
 	now := time.Now()
 	cutoffTime := now.Add(-duration)
 
-	var result []Point
+	var result []*Point
 	for _, point := range c.Points {
-		if point.Timestamp != nil && point.Timestamp.After(cutoffTime) {
+		if point.Timestamp.After(cutoffTime) {
 			result = append(result, point)
 		}
 	}
@@ -772,30 +834,25 @@ func (c *Cache) BitNot() (uint, error) {
 	return bitNot(c.Points[len(c.Points)-1].Value)
 }
 
-func (c *Cache) AddPoint(value any, timestamp *time.Time) {
+func (c *Cache) AddPoint(point *Point) {
 	if c == nil {
 		return
-	}
-
-	if timestamp == nil {
-		now := time.Now()
-		timestamp = &now
 	}
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
 	// 检查是否已经存在相同timestamp的point
-	for i, point := range c.Points {
-		if point.Timestamp != nil && timestamp != nil && point.Timestamp.Equal(*timestamp) {
+	for i, p := range c.Points {
+		if p.Timestamp.Equal(point.Timestamp) {
 			// 如果存在相同的时间戳，更新值并返回
-			c.Points[i].Value = value
+			c.Points[i].Value = point.Value
 			c.cleanExpiredPointsUnsafe()
 			return
 		}
 	}
 
-	c.Points = append(c.Points, Point{Value: value, Timestamp: timestamp})
+	c.Points = append(c.Points, point)
 	c.cleanExpiredPointsUnsafe()
 }
 
@@ -805,11 +862,11 @@ func (c *Cache) cleanExpiredPointsUnsafe() {
 	}
 
 	now := time.Now()
-	validPoints := make([]Point, 0, len(c.Points))
+	validPoints := make([]*Point, 0, len(c.Points))
 
-	for _, point := range c.Points {
-		if point.Timestamp != nil && now.Sub(*point.Timestamp) <= c.ExpireDuration {
-			validPoints = append(validPoints, point)
+	for _, p := range c.Points {
+		if now.Sub(p.Timestamp) <= c.ExpireDuration {
+			validPoints = append(validPoints, p)
 		}
 	}
 

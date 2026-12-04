@@ -18,7 +18,7 @@ func (c *Cache) Contains(v any, window string) (bool, error) {
 	}
 
 	// 使用类型断言检查是否为 float64
-	return lo.ContainsBy(points, func(p Point) bool {
+	return lo.ContainsBy(points, func(p *Point) bool {
 		return reflect.DeepEqual(p.Value, v)
 	}), nil
 }
@@ -49,7 +49,7 @@ func (c *Cache) EveryBy(lambda, window string) (bool, error) {
 	if _, ok := out.(bool); !ok {
 		return false, fmt.Errorf("lambda: %s out is not a bool", lambda)
 	}
-	return lo.EveryBy(points, func(p Point) bool {
+	return lo.EveryBy(points, func(p *Point) bool {
 		out, _ := expr.Eval(lambda, map[string]any{"x": p.Value})
 		return out.(bool)
 	}), nil
@@ -77,7 +77,7 @@ func (c *Cache) SomeBy(lambda, window string) (bool, error) {
 	if _, ok := out.(bool); !ok {
 		return false, fmt.Errorf("lambda: %s out is not a bool", lambda)
 	}
-	return lo.SomeBy(points, func(p Point) bool {
+	return lo.SomeBy(points, func(p *Point) bool {
 		out, _ := expr.Eval(lambda, map[string]any{"x": p.Value})
 		return out.(bool)
 	}), nil
@@ -109,7 +109,7 @@ func (c *Cache) NoneBy(lambda, window string) (bool, error) {
 	if _, ok := out.(bool); !ok {
 		return false, fmt.Errorf("lambda: %s out is not a bool", lambda)
 	}
-	return lo.NoneBy(points, func(p Point) bool {
+	return lo.NoneBy(points, func(p *Point) bool {
 		out, _ := expr.Eval(lambda, map[string]any{"x": p.Value})
 		return out.(bool)
 	}), nil
