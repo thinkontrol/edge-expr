@@ -16,21 +16,33 @@ func (v *Variable) GetPoints(gcd, i int64) []*Point {
 	if v.Cache == nil {
 		return pushValues
 	}
+	if gcd <= 0 {
+		return pushValues
+	}
+
 	publishCycle := int64(*v.PublishCycle)
 	times := publishCycle / gcd
+	due := times > 0 && i%times == 0
+	if publishCycle > 0 && !due {
+		return pushValues
+	}
+
+	v.pushMu.Lock()
+	defer v.pushMu.Unlock()
 
 	// Take a snapshot so the payload and LatestPush cannot be changed later by
-	// AddPoint updating the same *Point when timestamps collide.
+	// AddPoint or by the caller mutating the returned point.
 	latestPoint := v.Cache.PointCopy()
 	if latestPoint == nil {
 		return pushValues
 	}
 
-	changed := v.changedWithLatestPushValue(latestPoint)
-	if (publishCycle <= 0 && changed) || (times > 0 && i%times == 0) {
-		pushValues = append(pushValues, latestPoint)
-		v.LatestPush = latestPoint.Clone()
+	if publishCycle <= 0 && !v.changedWithLatestPushValue(latestPoint) {
+		return pushValues
 	}
+
+	pushValues = append(pushValues, latestPoint)
+	v.LatestPush = latestPoint.Clone()
 	return pushValues
 }
 
@@ -38,6 +50,10 @@ func (v *Variable) ChangedWithLatestPushValue() bool {
 	if v.Cache == nil {
 		return false
 	}
+
+	v.pushMu.Lock()
+	defer v.pushMu.Unlock()
+
 	return v.changedWithLatestPushValue(v.Cache.PointCopy())
 }
 

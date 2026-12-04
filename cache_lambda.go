@@ -5,6 +5,7 @@ import (
 	"reflect"
 
 	"github.com/expr-lang/expr"
+	"github.com/expr-lang/expr/vm"
 	"github.com/samber/lo"
 )
 
@@ -23,36 +24,53 @@ func (c *Cache) Contains(v any, window string) (bool, error) {
 	}), nil
 }
 
+func compileLambda(lambda string, sample any) (*vm.Program, error) {
+	return expr.Compile(lambda, expr.Env(map[string]any{"x": sample}))
+}
+
+func evalLambda(program *vm.Program, env map[string]any, value any) (bool, error) {
+	env["x"] = value
+	out, err := expr.Run(program, env)
+	if err != nil {
+		return false, err
+	}
+	result, ok := out.(bool)
+	if !ok {
+		return false, fmt.Errorf("out is not a bool")
+	}
+	return result, nil
+}
+
 // lambda: (x) => bool
 func (c *Cache) EveryBy(lambda, window string) (bool, error) {
 	if c == nil {
 		return false, nil
 	}
-	points := c.getPointsInWindow(window)
+	points, total := c.pointsInWindow(window)
 	if len(points) == 0 {
 		return false, nil
 	}
 
 	// make sure points in windows is complete loaded
-	if len(points) >= len(c.Points) {
+	if len(points) >= total {
 		return false, nil
 	}
-	env := map[string]any{"x": points[0].Value}
-	program, err := expr.Compile(lambda, expr.Env(env))
+
+	program, err := compileLambda(lambda, points[0].Value)
 	if err != nil {
 		return false, fmt.Errorf("lambda: %s program with err: %v", lambda, err)
 	}
-	out, err := expr.Run(program, env)
-	if err != nil {
-		return false, fmt.Errorf("lambda: %s env with err: %v", lambda, err)
+	env := map[string]any{"x": points[0].Value}
+	for _, point := range points {
+		result, err := evalLambda(program, env, point.Value)
+		if err != nil {
+			return false, fmt.Errorf("lambda: %s env with err: %v", lambda, err)
+		}
+		if !result {
+			return false, nil
+		}
 	}
-	if _, ok := out.(bool); !ok {
-		return false, fmt.Errorf("lambda: %s out is not a bool", lambda)
-	}
-	return lo.EveryBy(points, func(p *Point) bool {
-		out, _ := expr.Eval(lambda, map[string]any{"x": p.Value})
-		return out.(bool)
-	}), nil
+	return true, nil
 }
 
 // lambda: (x) => bool
@@ -60,27 +78,26 @@ func (c *Cache) SomeBy(lambda, window string) (bool, error) {
 	if c == nil {
 		return false, nil
 	}
-	points := c.getPointsInWindow(window)
+	points, _ := c.pointsInWindow(window)
 	if len(points) == 0 {
 		return false, nil
 	}
 
-	env := map[string]any{"x": points[0].Value}
-	program, err := expr.Compile(lambda, expr.Env(env))
+	program, err := compileLambda(lambda, points[0].Value)
 	if err != nil {
 		return false, fmt.Errorf("lambda: %s program with err: %v", lambda, err)
 	}
-	out, err := expr.Run(program, env)
-	if err != nil {
-		return false, fmt.Errorf("lambda: %s env with err: %v", lambda, err)
+	env := map[string]any{"x": points[0].Value}
+	for _, point := range points {
+		result, err := evalLambda(program, env, point.Value)
+		if err != nil {
+			return false, fmt.Errorf("lambda: %s env with err: %v", lambda, err)
+		}
+		if result {
+			return true, nil
+		}
 	}
-	if _, ok := out.(bool); !ok {
-		return false, fmt.Errorf("lambda: %s out is not a bool", lambda)
-	}
-	return lo.SomeBy(points, func(p *Point) bool {
-		out, _ := expr.Eval(lambda, map[string]any{"x": p.Value})
-		return out.(bool)
-	}), nil
+	return false, nil
 }
 
 // lambda: (x) => bool
@@ -88,29 +105,29 @@ func (c *Cache) NoneBy(lambda, window string) (bool, error) {
 	if c == nil {
 		return false, nil
 	}
-	points := c.getPointsInWindow(window)
+	points, total := c.pointsInWindow(window)
 	if len(points) == 0 {
 		return false, nil
 	}
 
 	// make sure points in windows is complete loaded
-	if len(points) >= len(c.Points) {
+	if len(points) >= total {
 		return false, nil
 	}
-	env := map[string]any{"x": points[0].Value}
-	program, err := expr.Compile(lambda, expr.Env(env))
+
+	program, err := compileLambda(lambda, points[0].Value)
 	if err != nil {
 		return false, fmt.Errorf("lambda: %s program with err: %v", lambda, err)
 	}
-	out, err := expr.Run(program, env)
-	if err != nil {
-		return false, fmt.Errorf("lambda: %s env with err: %v", lambda, err)
+	env := map[string]any{"x": points[0].Value}
+	for _, point := range points {
+		result, err := evalLambda(program, env, point.Value)
+		if err != nil {
+			return false, fmt.Errorf("lambda: %s env with err: %v", lambda, err)
+		}
+		if result {
+			return false, nil
+		}
 	}
-	if _, ok := out.(bool); !ok {
-		return false, fmt.Errorf("lambda: %s out is not a bool", lambda)
-	}
-	return lo.NoneBy(points, func(p *Point) bool {
-		out, _ := expr.Eval(lambda, map[string]any{"x": p.Value})
-		return out.(bool)
-	}), nil
+	return true, nil
 }

@@ -86,8 +86,8 @@ func TestCacheAddPointStoresPointFields(t *testing.T) {
 	if got := cache.Timestamp(); !got.Equal(timestamp) {
 		t.Fatalf("Timestamp() = %v; want %v", got, timestamp)
 	}
-	if len(cache.Points) != 1 || cache.Points[0] != point {
-		t.Fatalf("Points = %v; want the added point", cache.Points)
+	if len(cache.Points) != 1 || cache.Points[0] == point {
+		t.Fatalf("Points = %v; want a stored snapshot of the added point", cache.Points)
 	}
 	if cache.Points[0].Quality != QualityBad {
 		t.Fatalf("Quality = %v; want %v", cache.Points[0].Quality, QualityBad)

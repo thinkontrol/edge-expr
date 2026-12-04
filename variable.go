@@ -4,6 +4,7 @@ import (
 	"crypto/md5"
 	"encoding/json"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/expr-lang/expr/vm"
@@ -28,6 +29,8 @@ type Variable struct {
 	Cache      *Cache      `json:"-"`
 	LatestPush *Point      `json:"-"`
 	Program    *vm.Program `json:"-"`
+
+	pushMu sync.Mutex
 	// Cache instances can be created externally when needed
 	// This allows the Variable to be non-generic while still supporting caching
 }

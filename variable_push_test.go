@@ -19,7 +19,7 @@ func TestGetPointsKeepsLatestPushSnapshotWhenCacheUpdatesInPlace(t *testing.T) {
 		t.Fatal("LatestPush is nil after a push")
 	}
 
-	// AddPoint updates the existing point in place when the timestamp matches.
+	// AddPoint replaces the point when the timestamp matches.
 	v.Cache.AddPoint(&Point{Value: 2.0, Timestamp: timestamp})
 	if got := v.Cache.Points[0].Value; got != 2.0 {
 		t.Fatalf("cache value = %v; want 2", got)
